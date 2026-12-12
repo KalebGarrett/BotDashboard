@@ -1,3 +1,5 @@
+using BotDashboard.Models;
+
 namespace BotDashboard.App.Constants;
 
 /// <summary>What a container is for, which is how the command cards group their buttons.</summary>
@@ -58,9 +60,67 @@ public static class CortexContainers
         new("botharbor-cloudflared", "Cloudflare Tunnel", "cloudflare/cloudflared:latest", ContainerGroup.Infrastructure)
     ];
 
+    /// <summary>The container names in the catalogue.</summary>
+    private static readonly HashSet<string> Names =
+        All.Select(container => container.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The images the catalogue runs on, without their tags.</summary>
+    private static readonly HashSet<string> Repositories =
+        All.Select(container => RepositoryOf(container.Image)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>The containers in one group, in catalogue order.</summary>
     public static IEnumerable<CortexContainer> In(ContainerGroup group) =>
         All.Where(container => container.Group == group);
+
+    /// <summary>
+    /// Whether a running container is one of the dashboard's own.
+    /// </summary>
+    /// <remarks>
+    /// Cortex runs more than this project: the UGOS App Center's Jellyfin and Firefox, a second
+    /// Cloudflare tunnel for other sites, and whatever else the NAS is asked to host. None of it
+    /// is the dashboard's to report on, and all of it crowded out the eight containers that are,
+    /// so what is listed is now the catalogue and nothing else.
+    ///
+    /// <c>botharbor-app</c> is not in the catalogue, so the dashboard no longer lists the
+    /// container it is itself being served from.
+    /// </remarks>
+    public static bool Catalogued(Container container) =>
+        container?.Names is { Length: > 0 } names
+        && names.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Any(Names.Contains);
+
+    /// <summary>Whether an image is one the catalogue runs on, tag aside.</summary>
+    /// <remarks>
+    /// By repository rather than by the exact tag: a pull leaves the old tag behind as an
+    /// untagged layer, and an image is the same image whichever tag Cortex happens to hold.
+    /// </remarks>
+    public static bool Catalogued(DockerImage image) =>
+        image?.Repository is { Length: > 0 } repository && Repositories.Contains(repository);
+
+    /// <summary>
+    /// The catalogue's containers that a fleet-wide stop or restart may touch.
+    /// </summary>
+    /// <remarks>
+    /// "All" has to mean the containers the operator can see. Once the lists were cut down to the
+    /// catalogue, a stop that reached past it would be taking down Jellyfin from a page that never
+    /// mentions Jellyfin -- and UGOS, not this dashboard, owns those.
+    /// </remarks>
+    public static IEnumerable<string> Fleet =>
+        All.Select(container => container.Name).Except(Protected, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>An image reference without its tag, leaving a registry port alone.</summary>
+    private static string RepositoryOf(string image)
+    {
+        if (string.IsNullOrWhiteSpace(image))
+        {
+            return string.Empty;
+        }
+
+        var tag = image.LastIndexOf(':');
+        var path = image.LastIndexOf('/');
+
+        return tag > path ? image[..tag] : image;
+    }
 
     /// <summary>
     /// Everything the dashboard knows how to pull a fresh image for.
