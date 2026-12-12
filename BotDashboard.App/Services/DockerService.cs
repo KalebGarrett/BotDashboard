@@ -1,4 +1,5 @@
 ﻿using BotDashboard.App.Commands;
+using BotDashboard.App.Constants;
 using BotDashboard.App.Credentials;
 using BotDashboard.Models;
 using Renci.SshNet;
@@ -46,6 +47,14 @@ public class DockerService
         RunCommand(command);
     }
     
+    /// <summary>
+    /// The catalogue's containers that are running on Cortex.
+    /// </summary>
+    /// <remarks>
+    /// Cortex hosts things that have nothing to do with this project, and listing them was giving
+    /// the operator a page of containers they cannot act on from here. Filtered once, at the
+    /// source, so every page that asks for containers sees the same eight.
+    /// </remarks>
     public List<Container> ListContainers()
     {
         if (!_nas.IsConfigured)
@@ -76,10 +85,12 @@ public class DockerService
                 Status = fields[4].Trim(),
                 Names = fields[5].Trim()
             })
+            .Where(CortexContainers.Catalogued)
             .OrderBy(container => container.Image)
             .ToList();
     }
     
+    /// <summary>The images the catalogue runs on, for the same reason <see cref="ListContainers"/> is filtered.</summary>
     public List<DockerImage> ListImages()
     {
         if (!_nas.IsConfigured)
@@ -109,6 +120,7 @@ public class DockerService
                 Created = fields[3].Trim(),
                 Size = fields[4].Trim()
             })
+            .Where(CortexContainers.Catalogued)
             .OrderBy(image => image.Repository)
             .ToList();
     }

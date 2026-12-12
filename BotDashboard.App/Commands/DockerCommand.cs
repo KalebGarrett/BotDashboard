@@ -21,17 +21,22 @@ public class DockerCommand
         return $"docker stop {containerId}";
     }
 
-    /// <summary>Stops every running container except the ones serving this page.</summary>
+    /// <summary>Stops the running containers this dashboard owns, bar the ones serving this page.</summary>
     /// <remarks>
     /// This used to be <c>docker stop $(docker ps -q)</c>, which included the dashboard, its
     /// database and its tunnel -- one click and the operator was looking at a Cloudflare 502
-    /// with no way back except SSH. The exclusions come from
-    /// <see cref="Constants.CortexContainers.Protected"/>; anchoring the pattern matters so a
-    /// future container whose name merely contains "botharbor-app" is not spared by accident.
+    /// with no way back except SSH.
+    ///
+    /// It now names the containers it may touch rather than excluding a few from everything on
+    /// the host. "All" has to mean what the operator can see, and since the lists were cut down
+    /// to <see cref="Constants.CortexContainers.All"/>, stopping everything would be taking down
+    /// Jellyfin from a page that never mentions it. Anchoring the pattern matters either way, so
+    /// a future container whose name merely contains "jokebot" is neither caught nor spared by
+    /// accident.
     /// </remarks>
     public string StopAll()
     {
-        return $"docker ps --format '{{{{.Names}}}}' | grep -vxE '{ProtectedPattern()}' "
+        return $"docker ps --format '{{{{.Names}}}}' | grep -xE '{FleetPattern()}' "
                + "| xargs -r docker stop";
     }
 
@@ -40,16 +45,16 @@ public class DockerCommand
         return $"docker restart {containerId}";
     }
 
-    /// <summary>Restarts every running container except the ones serving this page.</summary>
+    /// <summary>Restarts the running containers this dashboard owns, bar the ones serving this page.</summary>
     public string RestartAll()
     {
-        return $"docker ps --format '{{{{.Names}}}}' | grep -vxE '{ProtectedPattern()}' "
+        return $"docker ps --format '{{{{.Names}}}}' | grep -xE '{FleetPattern()}' "
                + "| xargs -r docker restart";
     }
 
-    private static string ProtectedPattern()
+    private static string FleetPattern()
     {
-        return string.Join('|', Constants.CortexContainers.Protected);
+        return string.Join('|', Constants.CortexContainers.Fleet);
     }
 
     /// <summary>Every image, one per line, tab separated.</summary>
