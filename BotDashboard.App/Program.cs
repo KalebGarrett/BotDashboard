@@ -86,7 +86,12 @@ if (string.IsNullOrWhiteSpace(connectionString))
 builder.Services.AddDbContext<BotHarborDbContext>(options => options.UseNpgsql(connectionString));
 builder.Services.AddDatabaseDeveloperPageExceptionFilter();
 
-builder.Services.AddIdentityCore<BotHarborUser>(options => options.SignIn.RequireConfirmedAccount = true)
+builder.Services.AddIdentityCore<BotHarborUser>(options =>
+    {
+        options.SignIn.RequireConfirmedAccount = true;
+        // Version 3 adds the AspNetUserPasskeys table that passkey sign-in is stored in.
+        options.Stores.SchemaVersion = IdentitySchemaVersions.Version3;
+    })
     .AddEntityFrameworkStores<BotHarborDbContext>()
     .AddSignInManager()
     .AddDefaultTokenProviders();

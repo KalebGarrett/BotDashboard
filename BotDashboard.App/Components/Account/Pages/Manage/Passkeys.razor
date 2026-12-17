@@ -1,0 +1,173 @@
+@page "/manage/passkeys"
+
+@using System.Buffers.Text
+@using BotDashboard.App.Data
+@using Microsoft.AspNetCore.Identity
+
+@inject UserManager<BotHarborUser> UserManager
+@inject SignInManager<BotHarborUser> SignInManager
+@inject IdentityRedirectManager RedirectManager
+
+<PageTitle>Manage Passkeys</PageTitle>
+
+<MudContainer Class="mt-8" MaxWidth="MaxWidth.Small">
+    <MudCard Class="pa-6 main-site-card" Elevation="2">
+        <h1 class="h5 fw-bold mb-2">Passkeys</h1>
+        <p class="small bh-muted mb-4">
+            Sign in with Windows Hello, your phone or a security key instead of a password. A passkey
+            belongs to the address it was added on, so add it from the address you sign in at.
+        </p>
+
+        <StatusMessage/>
+
+        @if (currentPasskeys is { Count: > 0 })
+        {
+            <ul class="list-group mb-4">
+                @foreach (var passkey in currentPasskeys)
+                {
+                    var credentialId = Base64Url.EncodeToString(passkey.CredentialId);
+
+                    <li class="list-group-item bg-transparent text-reset border-secondary d-flex align-items-center justify-content-between gap-2">
+                        <span>
+                            <i class="bi bi-key me-2"></i>@(passkey.Name ?? "Unnamed passkey")
+                            <span class="d-block small bh-muted">Added @passkey.CreatedAt.ToLocalTime().ToString("d MMM yyyy")</span>
+                        </span>
+                        <form @formname="@($"update-passkey-{credentialId}")" @onsubmit="UpdatePasskey" method="post"
+                              class="d-flex gap-2">
+                            <AntiforgeryToken/>
+                            <input type="hidden" name="CredentialId" value="@credentialId"/>
+                            <button type="submit" name="Action" value="rename" class="btn btn-sm btn-secondary">
+                                Rename
+                            </button>
+                            <button type="submit" name="Action" value="delete" class="btn btn-sm btn-danger">
+                                Delete
+                            </button>
+                        </form>
+                    </li>
+                }
+            </ul>
+        }
+        else
+        {
+            <p class="mb-4 bh-muted">No passkeys are registered yet.</p>
+        }
+
+        <form @formname="add-passkey" @onsubmit="AddPasskey" method="post">
+            <AntiforgeryToken/>
+            @if (currentPasskeys is { Count: >= MaxPasskeyCount })
+            {
+                <div class="alert alert-warning py-2 px-3 mb-0" role="alert">
+                    You have reached the maximum number of passkeys. Delete one before adding another.
+                </div>
+            }
+            else
+            {
+                <PasskeySubmit Operation="PasskeyOperation.Create" Name="Input" class="w-100 btn btn-lg btn-primary">
+                    <i class="bi bi-fingerprint me-2"></i>Add a passkey
+                </PasskeySubmit>
+            }
+        </form>
+    </MudCard>
+</MudContainer>
+
+@code {
+    private const int MaxPasskeyCount = 20;
+
+    private BotHarborUser user;
+    private IList<UserPasskeyInfo> currentPasskeys;
+
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm] private string Action { get; set; }
+
+    [SupplyParameterFromForm] private string CredentialId { get; set; }
+
+    [SupplyParameterFromForm(FormName = "add-passkey")]
+    private PasskeyInputModel Input { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Input ??= new();
+
+        user = await UserManager.GetUserAsync(HttpContext.User);
+        if (user is null)
+        {
+            RedirectManager.RedirectTo("login");
+        }
+
+        currentPasskeys = await UserManager.GetPasskeysAsync(user);
+    }
+
+    private async Task AddPasskey()
+    {
+        if (!string.IsNullOrEmpty(Input.Error))
+        {
+            RedirectManager.RedirectToCurrentPageWithStatus($"Error: {Input.Error}", HttpContext);
+        }
+
+        if (string.IsNullOrEmpty(Input.CredentialJson))
+        {
+            RedirectManager.RedirectToCurrentPageWithStatus("Error: The browser did not provide a passkey.", HttpContext);
+        }
+
+        if (currentPasskeys.Count >= MaxPasskeyCount)
+        {
+            RedirectManager.RedirectToCurrentPageWithStatus("Error: You have reached the maximum number of passkeys.", HttpContext);
+        }
+
+        var attestationResult = await SignInManager.PerformPasskeyAttestationAsync(Input.CredentialJson);
+        if (!attestationResult.Succeeded)
+        {
+            RedirectManager.RedirectToCurrentPageWithStatus(
+                $"Error: Could not add the passkey: {attestationResult.Failure.Message}", HttpContext);
+        }
+
+        var addPasskeyResult = await UserManager.AddOrUpdatePasskeyAsync(user, attestationResult.Passkey);
+        if (!addPasskeyResult.Succeeded)
+        {
+            RedirectManager.RedirectToCurrentPageWithStatus("Error: The passkey could not be added to your account.", HttpContext);
+        }
+
+        // Straight on to naming it, while the operator still knows which device it was.
+        var credentialIdBase64Url = Base64Url.EncodeToString(attestationResult.Passkey.CredentialId);
+        RedirectManager.RedirectTo($"manage/passkeys/rename/{credentialIdBase64Url}");
+    }
+
+    private async Task UpdatePasskey()
+    {
+        switch (Action)
+        {
+            case "rename":
+                RedirectManager.RedirectTo($"manage/passkeys/rename/{CredentialId}");
+                break;
+            case "delete":
+                await DeletePasskey();
+                break;
+            default:
+                RedirectManager.RedirectToCurrentPageWithStatus($"Error: Unknown action '{Action}'.", HttpContext);
+                break;
+        }
+    }
+
+    private async Task DeletePasskey()
+    {
+        byte[] credentialId;
+        try
+        {
+            credentialId = Base64Url.DecodeFromChars(CredentialId);
+        }
+        catch (FormatException)
+        {
+            RedirectManager.RedirectToCurrentPageWithStatus("Error: That passkey ID is not valid.", HttpContext);
+            return;
+        }
+
+        var result = await UserManager.RemovePasskeyAsync(user, credentialId);
+        if (!result.Succeeded)
+        {
+            RedirectManager.RedirectToCurrentPageWithStatus("Error: The passkey could not be deleted.", HttpContext);
+        }
+
+        RedirectManager.RedirectToCurrentPageWithStatus("Passkey deleted.", HttpContext);
+    }
+}

@@ -1,4 +1,4 @@
-@implements IDisposable
+﻿@implements IDisposable
 
 @inject NavigationManager NavigationManager
 
@@ -53,6 +53,9 @@
     </MudNavLink>
     <MudNavLink IconColor="Color.Tertiary" Icon="@Icons.Material.Filled.Password" Href="/manage/password"
                 Match="NavLinkMatch.Prefix">Manage Password
+    </MudNavLink>
+    <MudNavLink IconColor="Color.Tertiary" Icon="@Icons.Material.Filled.Fingerprint" Href="/manage/passkeys"
+                Match="NavLinkMatch.Prefix">Manage Passkeys
     </MudNavLink>
 
     <MudDivider Class="my-3"/>

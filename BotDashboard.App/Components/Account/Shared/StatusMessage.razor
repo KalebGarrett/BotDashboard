@@ -1,0 +1,32 @@
+@* Status banner for the statically rendered account pages. A message starting "Error" is a
+   failure; anything else is a success. It is carried across the redirect in a short-lived cookie
+   set by IdentityRedirectManager, since these pages have no circuit to show a snackbar on. *@
+
+@if (!string.IsNullOrEmpty(DisplayMessage))
+{
+    <div class="alert @(IsError ? "alert-danger" : "alert-success") py-2 px-3 mb-3" role="alert">
+        @DisplayMessage
+    </div>
+}
+
+@code {
+    private string messageFromCookie;
+
+    [Parameter] public string Message { get; set; }
+
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+
+    private string DisplayMessage => Message ?? messageFromCookie;
+
+    private bool IsError => DisplayMessage?.StartsWith("Error", StringComparison.OrdinalIgnoreCase) == true;
+
+    protected override void OnInitialized()
+    {
+        messageFromCookie = HttpContext.Request.Cookies[IdentityRedirectManager.StatusCookieName];
+
+        if (messageFromCookie is not null)
+        {
+            HttpContext.Response.Cookies.Delete(IdentityRedirectManager.StatusCookieName);
+        }
+    }
+}

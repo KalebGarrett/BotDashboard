@@ -33,6 +33,8 @@
 <Routes @rendermode="RenderModeForPage" />
 <script src="_framework/blazor.web.js"></script>
 <script src="_content/MudBlazor/MudBlazor.min.js?v=@(Metadata.Version)"></script>
+@* Defines <passkey-submit>, used on the login and Manage Passkeys pages. *@
+<script src="@Assets["Components/Account/Shared/PasskeySubmit.razor.js"]" type="module"></script>
 </body>
 
 </html>
@@ -52,6 +54,7 @@
         || HttpContext.Request.Path.StartsWithSegments("/manage/password")
         || HttpContext.Request.Path.StartsWithSegments("/manage/setpassword")
         || HttpContext.Request.Path.StartsWithSegments("/manage/email")
+        || HttpContext.Request.Path.StartsWithSegments("/manage/passkeys")
         ? null
         : InteractiveServer;
 }
