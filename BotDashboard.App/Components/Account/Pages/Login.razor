@@ -3,6 +3,8 @@
 @layout NotAuthorizedLayout
 
 @using System.ComponentModel.DataAnnotations
+@using BotDashboard.App.Components.Account
+@using BotDashboard.App.Components.Account.Shared
 @using BotDashboard.App.Components.Layout
 @using BotDashboard.App.Data
 @using Microsoft.AspNetCore.Authentication
@@ -35,11 +37,13 @@
                             @ErrorMessage
                         </div>
                     }
-                    <EditForm Model="Input" method="post" OnValidSubmit="LoginUser" FormName="login">
+                    @* OnSubmit rather than OnValidSubmit: a passkey sign-in posts with the email and
+                       password empty, so validation is run by hand on the password path only. *@
+                    <EditForm EditContext="editContext" method="post" OnSubmit="LoginUser" FormName="login">
                         <DataAnnotationsValidator/>
                         <ValidationSummary class="text-danger" role="alert"/>
                         <div class="form-floating mb-3">
-                            <InputText @bind-Value="Input.Email" class="form-control" autocomplete="username"
+                            <InputText @bind-Value="Input.Email" class="form-control" autocomplete="username webauthn"
                                        aria-required="true" placeholder="name@example.com"/>
                             <label for="email" class="form-label">Email</label>
                             <ValidationMessage For="() => Input.Email" class="text-danger"/>
@@ -60,6 +64,15 @@
                         <div>
                             <button type="submit" class="w-100 btn btn-lg btn-primary">Log In</button>
                         </div>
+                        <div class="d-flex align-items-center gap-2 my-3 bh-muted">
+                            <hr class="flex-grow-1 my-0"/>
+                            <span class="small">or</span>
+                            <hr class="flex-grow-1 my-0"/>
+                        </div>
+                        <PasskeySubmit Operation="PasskeyOperation.Request" Name="Input.Passkey"
+                                       EmailName="Input.Email" class="w-100 btn btn-lg btn-outline-light">
+                            <i class="bi bi-fingerprint me-2"></i>Sign in with a passkey
+                        </PasskeySubmit>
                     </EditForm>
                 </div>
             </div>
@@ -74,10 +87,15 @@
 
     [SupplyParameterFromForm] private InputModel Input { get; set; } = new();
 
+    private EditContext editContext = default!;
+
     [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
 
     protected override async Task OnInitializedAsync()
     {
+        Input ??= new();
+        editContext = new EditContext(Input);
+
         if (HttpMethods.IsGet(HttpContext.Request.Method))
         {
             // Clear the existing external cookie to ensure a clean login process
@@ -87,12 +105,37 @@
 
     public async Task LoginUser()
     {
-        // This doesn't count login failures towards account lockout
-        // To enable password failures to trigger account lockout, set lockoutOnFailure: true
-        var result = await SignInManager.PasswordSignInAsync(Input.Email, Input.Password, Input.RememberMe, lockoutOnFailure: false);
+        if (!string.IsNullOrEmpty(Input.Passkey?.Error))
+        {
+            ErrorMessage = Input.Passkey.Error;
+            return;
+        }
+
+        SignInResult result;
+        var usedPasskey = !string.IsNullOrEmpty(Input.Passkey?.CredentialJson);
+
+        if (usedPasskey)
+        {
+            // The assertion names the account and proves possession on its own; the email and
+            // password fields are not read. Identity issues a browser-session cookie here rather
+            // than honouring Remember me; signing in again is one fingerprint or PIN.
+            result = await SignInManager.PasskeySignInAsync(Input.Passkey.CredentialJson);
+        }
+        else
+        {
+            if (!editContext.Validate())
+            {
+                return;
+            }
+
+            // This doesn't count login failures towards account lockout
+            // To enable password failures to trigger account lockout, set lockoutOnFailure: true
+            result = await SignInManager.PasswordSignInAsync(Input.Email, Input.Password, Input.RememberMe, lockoutOnFailure: false);
+        }
+
         if (result.Succeeded)
         {
-            Logger.LogInformation("User logged in.");
+            Logger.LogInformation(usedPasskey ? "User logged in with a passkey." : "User logged in.");
             RedirectManager.RedirectTo(ReturnUrl);
         }
         else if (result.RequiresTwoFactor)
@@ -108,7 +151,9 @@
         }
         else
         {
-            ErrorMessage = "That email and password did not match an account.";
+            ErrorMessage = usedPasskey
+                ? "That passkey is not registered to an account here."
+                : "That email and password did not match an account.";
         }
     }
 
@@ -126,6 +171,8 @@
         public string Password { get; set; } = "";
 
         [Display(Name = "Remember me?")] public bool RememberMe { get; set; }
+
+        public PasskeyInputModel Passkey { get; set; }
     }
 
 }
