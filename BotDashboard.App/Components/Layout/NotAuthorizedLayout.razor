@@ -6,14 +6,8 @@
 <MudSnackbarProvider/>
 <MudPopoverProvider/>
 
-<MudLayout>
-    @* No nav and no title on the login screen: the wordmark sits right below this, so a label
-       here only repeats it. The bar stays for the gradient strip along the top. *@
-    <MudAppBar Elevation="0" Dense="true"/>
-    <MudMainContent Class="d-flex flex-column" Style="min-height:100vh;">
-        <article class="content px-4 flex-fill">
-            @Body
-        </article>
-        <_Footer/>
-    </MudMainContent>
-</MudLayout>
+@* Same shape as the AIOS auth shell: no app bar, no footer, the sign-in card centred on a
+   lit background. *@
+<main class="bh-auth-shell">
+    @Body
+</main>
