@@ -11,6 +11,7 @@
 @using Microsoft.AspNetCore.Identity
 
 @inject SignInManager<BotHarborUser> SignInManager
+@inject UserManager<BotHarborUser> UserManager
 @inject ILogger<Login> Logger
 @inject NavigationManager NavigationManager
 @inject IdentityRedirectManager RedirectManager
@@ -117,9 +118,9 @@
         if (usedPasskey)
         {
             // The assertion names the account and proves possession on its own; the email and
-            // password fields are not read. Identity issues a browser-session cookie here rather
-            // than honouring Remember me; signing in again is one fingerprint or PIN.
-            result = await SignInManager.PasskeySignInAsync(Input.Passkey.CredentialJson);
+            // password fields are not read. Remember me is, because the checkbox posts with the
+            // passkey (the element submits the whole form).
+            result = await PasskeySignInAsync(Input.Passkey.CredentialJson, Input.RememberMe);
         }
         else
         {
@@ -152,9 +153,61 @@
         else
         {
             ErrorMessage = usedPasskey
-                ? "That passkey is not registered to an account here."
+                ? "That passkey could not sign you in. Try again, or use your password."
                 : "That email and password did not match an account.";
         }
+    }
+
+    /// <summary>
+    /// SignInManager.PasskeySignInAsync with Remember me honoured. The framework method always
+    /// issues a browser-session cookie, so a passkey sign-in was forgotten every time the browser
+    /// closed while a password sign-in with the same box ticked lasted 30 days. This does the same
+    /// steps -- verify the assertion, store the updated sign count, refuse an account that may not
+    /// sign in or is locked out -- and then signs in with the persistence the operator asked for.
+    /// </summary>
+    private async Task<SignInResult> PasskeySignInAsync(string credentialJson, bool isPersistent)
+    {
+        PasskeyAssertionResult<BotHarborUser> assertion;
+        try
+        {
+            assertion = await SignInManager.PerformPasskeyAssertionAsync(credentialJson);
+        }
+        catch (InvalidOperationException exception)
+        {
+            // Thrown when no challenge is pending for this browser: the page sat open past the
+            // challenge's lifetime, or the post was replayed. A failed sign-in, not a server error.
+            Logger.LogWarning("Passkey sign-in had no challenge to answer: {Reason}", exception.Message);
+            return SignInResult.Failed;
+        }
+
+        if (!assertion.Succeeded)
+        {
+            Logger.LogWarning("Passkey assertion failed: {Reason}", assertion.Failure.Message);
+            return SignInResult.Failed;
+        }
+
+        var user = assertion.User;
+
+        // The authenticator's signature counter moves on every use; storing it is how a cloned
+        // authenticator would be caught.
+        var stored = await UserManager.AddOrUpdatePasskeyAsync(user, assertion.Passkey);
+        if (!stored.Succeeded)
+        {
+            return SignInResult.Failed;
+        }
+
+        if (!await SignInManager.CanSignInAsync(user))
+        {
+            return SignInResult.NotAllowed;
+        }
+
+        if (await UserManager.IsLockedOutAsync(user))
+        {
+            return SignInResult.LockedOut;
+        }
+
+        await SignInManager.SignInAsync(user, isPersistent, authenticationMethod: "passkey");
+        return SignInResult.Success;
     }
 
     private void NavigateToHomePage()
